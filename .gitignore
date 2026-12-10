@@ -10,6 +10,8 @@ coverage/
 
 # --- Local Assets / Reference ---
 UI/
+FRONTEND_BACKEND_CONNECTION_GUIDE.md
+project_roadmap.md
 
 # --- Environment & Secrets ---
 .env
