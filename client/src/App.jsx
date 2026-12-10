@@ -1,52 +1,156 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { Header } from './components/layout/Header';
+import { Footer } from './components/layout/Footer';
+import { Dashboard } from './components/dashboard/Dashboard';
+import { HistoryCalendarView } from './components/history/HistoryCalendarView';
+import { NewHabitModal } from './components/modals/NewHabitModal';
+import { fetchHabits, fetchHabitLogs, toggleHabitLog, createHabit, deleteHabit } from './services/api';
+import { formatLocalDate } from './utils/date';
 
 function App() {
-  const [habits, setHabits] = useState([
-    { id: 1, title: 'Morning Workout', streak: 5 },
-    { id: 2, title: 'Read 20 Pages', streak: 3 },
-    { id: 3, title: 'Code for 1 Hour', streak: 12 },
-  ]);
+  const [habits, setHabits] = useState([]);
+  const [logs, setLogs] = useState([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
+
+  const todayStr = formatLocalDate(new Date());
+
+  // Fetch habits and logs from server
+  const loadData = useCallback(async () => {
+    try {
+      const [fetchedHabits, fetchedLogs] = await Promise.allSettled([
+        fetchHabits(),
+        fetchHabitLogs()
+      ]);
+
+      if (fetchedHabits.status === 'fulfilled' && Array.isArray(fetchedHabits.value)) {
+        // Map today's completion state to habits
+        const todayLogs = fetchedLogs.status === 'fulfilled' && Array.isArray(fetchedLogs.value)
+          ? fetchedLogs.value.filter(l => l.date === todayStr && l.completed)
+          : [];
+        const completedHabitIds = new Set(todayLogs.map(l => l.habit));
+
+        const mappedHabits = fetchedHabits.value.map((h) => ({
+          ...h,
+          completed: completedHabitIds.has(h._id),
+          streak: h.streak || 0,
+        }));
+        setHabits(mappedHabits);
+      }
+
+      if (fetchedLogs.status === 'fulfilled' && Array.isArray(fetchedLogs.value)) {
+        setLogs(fetchedLogs.value);
+      }
+    } catch (err) {
+      console.error('Failed to load data from server:', err);
+    }
+  }, [todayStr]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Handle habit toggle for today
+  const handleToggleHabit = async (habit) => {
+    const habitId = habit._id || habit.id;
+    const newCompleted = !habit.completed;
+
+    // Optimistic UI update
+    setHabits(prev =>
+      prev.map(h => {
+        if ((h._id || h.id) === habitId) {
+          const newStreak = newCompleted ? (h.streak || 0) + 1 : Math.max(0, (h.streak || 1) - 1);
+          return { ...h, completed: newCompleted, streak: newStreak };
+        }
+        return h;
+      })
+    );
+
+    try {
+      await toggleHabitLog(habitId, todayStr);
+      const updatedLogs = await fetchHabitLogs();
+      if (Array.isArray(updatedLogs)) {
+        setLogs(updatedLogs);
+      }
+    } catch (err) {
+      console.warn('Backend sync failed, state retained in local session:', err.message);
+    }
+  };
+
+  // Handle new habit submission
+  const handleCreateHabit = async (habitData) => {
+    try {
+      const created = await createHabit(habitData);
+      setHabits(prev => [
+        { ...created, completed: false, streak: created.streak || 0 },
+        ...prev
+      ]);
+    } catch {
+      // If backend is unreachable, add locally
+      const localHabit = {
+        _id: 'local_' + Date.now(),
+        title: habitData.title,
+        description: habitData.description || '',
+        category: habitData.category || 'Health & Fitness',
+        frequency: habitData.frequency || 'Daily',
+        time: habitData.time || '',
+        completed: false,
+        streak: 0,
+      };
+      setHabits(prev => [localHabit, ...prev]);
+    }
+  };
+
+  // Handle deleting a habit
+  const handleDeleteHabit = async (habit) => {
+    const habitId = habit._id || habit.id;
+
+    // Optimistic UI update
+    setHabits(prev => prev.filter(h => (h._id || h.id) !== habitId));
+    setLogs(prev => prev.filter(l => l.habit !== habitId));
+
+    try {
+      if (habitId && !String(habitId).startsWith('local_')) {
+        await deleteHabit(habitId);
+      }
+    } catch (err) {
+      console.warn('Backend delete failed, removed from local session:', err.message);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
-      {/* Header */}
-      <header className="max-w-5xl mx-auto flex justify-between items-center mb-8 pb-4 border-b border-slate-800">
-        <h1 className="text-2xl font-bold tracking-tight text-emerald-400">Momentum</h1>
-        <button className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition">
-          + New Habit
-        </button>
-      </header>
+    <div className="min-h-screen bg-[#09090B] text-white flex flex-col font-sans selection:bg-white selection:text-black">
+      {/* Global Glassmorphic Header */}
+      <Header
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        onNewHabitClick={() => setIsModalOpen(true)}
+        streakCount={habits.reduce((max, h) => Math.max(max, h.streak || 0), 0)}
+      />
 
-      {/* Main Dashboard Grid */}
-      <main className="max-w-5xl mx-auto grid gap-6">
+      {/* Main Screen Content */}
+      <div className="flex-1 flex flex-col">
+        {activeTab === 'history' ? (
+          <HistoryCalendarView habits={habits} logs={logs} />
+        ) : (
+          <Dashboard
+            habits={habits}
+            logs={logs}
+            onToggleHabit={handleToggleHabit}
+            onDeleteHabit={handleDeleteHabit}
+          />
+        )}
+      </div>
 
-        {/* Contribution Heatmap Section (Placeholder) */}
-        <section className="bg-slate-900 border border-slate-800 p-6 rounded-xl shadow-lg">
-          <h2 className="text-lg font-semibold mb-4 text-slate-300">Activity Heatmap</h2>
-          <div className="h-32 flex items-center justify-center border border-dashed border-slate-700 rounded-lg text-slate-500">
-            [ GitHub-style Contribution Grid Goes Here ]
-          </div>
-        </section>
+      {/* Global Minimal Footer */}
+      <Footer />
 
-        {/* Habits List Section */}
-        <section className="bg-slate-900 border border-slate-800 p-6 rounded-xl shadow-lg">
-          <h2 className="text-lg font-semibold mb-4 text-slate-300">Today's Habits</h2>
-          <div className="space-y-3">
-            {habits.map((habit) => (
-              <div key={habit.id} className="flex items-center justify-between p-4 bg-slate-950 border border-slate-800 rounded-lg">
-                <div className="flex items-center gap-3">
-                  <input type="checkbox" className="w-5 h-5 accent-emerald-500 rounded cursor-pointer" />
-                  <span className="font-medium text-slate-200">{habit.title}</span>
-                </div>
-                <span className="text-xs font-semibold px-2.5 py-1 bg-emerald-950 text-emerald-400 rounded-full border border-emerald-800/50">
-                  🔥 {habit.streak} day streak
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-      </main>
+      {/* New Habit Modal */}
+      <NewHabitModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onHabitCreated={handleCreateHabit}
+      />
     </div>
   );
 }

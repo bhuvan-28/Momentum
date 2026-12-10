@@ -9,12 +9,28 @@ const habitSchema = new mongoose.Schema(
             trim: true,
         },
         description: {
-            types: String,
+            type: String,
             default: "",
         },
-        archived: {
-            type: Boolean,
-            default: false,
+        category: {
+            type: String,
+            default: "Health & Fitness",
+        },
+        domain: {
+            type: String, // Kept for backwards compatibility
+            default: "PHYSICAL",
+        },
+        frequency: {
+            type: String,
+            default: "Daily",
+        },
+        time: {
+            type: String,
+            default: "",
+        },
+        streak: {
+            type: Number,
+            default: 0,
         },
     },
     {

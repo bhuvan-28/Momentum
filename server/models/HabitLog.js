@@ -16,6 +16,14 @@ const habitLogSchema = new mongoose.Schema(
             type: Boolean,
             default: false,
         },
+        time: {
+            type: String, // e.g. "07:15 AM" or "07:15:22"
+            default: null,
+        },
+        durationMinutes: {
+            type: Number,
+            default: null,
+        },
     },
     {
         timestamps: true,
